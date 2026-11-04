@@ -19,16 +19,18 @@ wrong PINs the PIN key, and with it SH1, is gone for good: the anchor key can no
 the CiWi must be re-provisioned on a new pairing slot and registered again.
 
 The access policy (R-config) is written at provisioning and enforced by TROPIC01. It also enables
-the chip's physical sensors (next section). Only the SH1
+the TROPIC01 internal sensors (next section). Only the SH1
 session can rewrite it, so the public factory key cannot undo it. Checked on the TROPIC01 model in
 `tests/host` (section 4b): neither SH0 nor SH2 can sign, move the counter, erase the anchor key or
 rewrite the policy, and SH0 cannot touch the PIN slots.
 
-## Physical sensors and ALARM mode
+## TROPIC01 internal sensors and ALARM mode
 
-The access policy also turns on the TROPIC01 start-up self-tests and all its sensors (light/laser,
+The access policy also turns on the TROPIC01 start-up self-tests and all the **TROPIC01 internal
+sensors** (light/laser,
 EM pulse, voltage, glitch, temperature, oscillator, active shield, CPU alert and the bit-flip
-detectors of every memory); the factory configuration leaves them off. When one of them fires the
+detectors of every memory). They are part of the TROPIC01 silicon and protect the chip itself; the
+CiWi board carries no such sensors. The factory configuration leaves them off. When one of them fires the
 chip enters ALARM mode and answers every request with `LT_L1_CHIP_ALARM_MODE`.
 
 The firmware treats that answer as tampering, wherever it appears: the session keys are wiped in

@@ -1,20 +1,20 @@
 # Changes from v0.5 to v0.5.1
 
-## TROPIC01 sensors on, and a reaction to tampering
+## TROPIC01 internal sensors on, and a reaction to tampering
 
 Two gaps found while checking the design against the TROPIC01 block diagram.
 
 | Change | Files |
 | --- | --- |
-| The access policy (R-config) now also enables the start-up self-tests (memory BIST, TRNG test) and all 18 physical sensors and integrity checks (laser/light, EM pulse, voltage, glitch, temperature, oscillator, active shield, CPU alert, bit-flip detectors). The factory configuration has them disabled | `tropic/tr01_ciwi.{c,h}` (`ciwi_r_config`) |
+| The access policy (R-config) now also enables the start-up self-tests (memory BIST, TRNG test) and all 18 **TROPIC01 internal sensors** and integrity checks (laser/light, EM pulse, voltage, glitch, temperature, oscillator, active shield, CPU alert, bit-flip detectors). They are built into the TROPIC01 die and protect the chip itself: the CiWi board has no such sensors and needs no new parts. The factory configuration has them disabled | `tropic/tr01_ciwi.{c,h}` (`ciwi_r_config`) |
 | New state `CIWI_TR01_STATE_ALARM` and `ciwi_tr01_in_alarm()`. Any answer `LT_L1_CHIP_ALARM_MODE` wipes the session keys in RAM and locks the CiWi; from then on every function refuses without talking to the chip. `ciwi_tr01_open()` never reboots a chip that is in ALARM mode | `tropic/tr01_ciwi.{c,h}` |
 | Phase 8 shows "Alerta de seguridad: El chip detectó una manipulación. CiWi bloqueada: no se firmará nada." and stops; no approval is asked after an alarm. Phase 7 prints the same and halts | `ciwi_ui/`, `phases/phase7`, `phases/phase8` |
 | Host tests: 77 checks. New: the sensor and self-test bits read back from the chip, and ALARM mode injected on the SPI bus (`-Wl,--wrap`) during a session and at power-up. UI tests: 19 checks, with the alarm screen | `tests/host`, `tests/ui` |
 
 Already provisioned chips keep the old configuration: only the SH1 session may rewrite it, so a
-chip provisioned with v0.5 needs a new provisioning (new chip, or slot 3) to get the sensors on.
+chip provisioned with v0.5 needs a new provisioning (new chip, or slot 3) to get the TROPIC01 internal sensors on.
 
-**Bench note.** With the sensors on, a supply outside the TROPIC01 range, a strong light on the
+**Bench note.** With the TROPIC01 internal sensors on, a supply outside the TROPIC01 range, a strong light on the
 bare die or a bad solder joint can put the chip in ALARM mode. Solder and test with a stable 3.3 V
 supply before provisioning.
 

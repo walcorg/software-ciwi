@@ -71,7 +71,8 @@
 #define CIWI_START_UP_DIS_ALL                                                                   \
     (BOOTLOADER_CO_CFG_START_UP_MBIST_DIS_MASK | BOOTLOADER_CO_CFG_START_UP_RNGTEST_DIS_MASK)
 
-/** R-config sensor bits cleared by the CiWi policy: every sensor and integrity check enabled. */
+/** R-config sensor bits cleared by the CiWi policy: every TROPIC01 internal sensor and
+ * integrity check enabled (on the chip die, not on the CiWi board). */
 #define CIWI_SENSORS_DIS_ALL                                                                    \
     (BOOTLOADER_CO_CFG_SENSORS_PTRNG0_TEST_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_PTRNG1_TEST_DIS_MASK | \
      BOOTLOADER_CO_CFG_SENSORS_OSCILLATOR_MON_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_SHIELD_DIS_MASK | \
@@ -121,7 +122,7 @@ typedef struct {
 lt_ret_t ciwi_tr01_open(ciwi_tr01_t *t);
 
 /**
- * True once TROPIC01 has reported ALARM mode (sensors detected tampering or a fault). Every
+ * True once TROPIC01 has reported ALARM mode (the TROPIC01 internal sensors detected tampering or a fault). Every
  * function then returns LT_L1_CHIP_ALARM_MODE without talking to the chip. The firmware must show
  * the tamper message and stop: no retry, no reboot, no signature.
  */

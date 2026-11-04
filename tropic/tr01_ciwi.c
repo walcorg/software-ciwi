@@ -77,7 +77,8 @@ static void session_close(ciwi_tr01_t *t)
 
 /* ================================================================ alarm mode
  *
- * TROPIC01 enters ALARM mode when one of its sensors (light/laser, EM pulse, voltage, glitch,
+ * TROPIC01 enters ALARM mode when one of the TROPIC01 internal sensors (on the chip die, not on
+ * the CiWi board: light/laser, EM pulse, voltage, glitch,
  * temperature, active shield, bit flips, self-tests) detects an attack or a fault. From then on
  * every request returns LT_L1_CHIP_ALARM_MODE. The CiWi treats this as tampering: the state goes
  * to ALARM, the session keys are wiped in RAM without talking to the chip, and every function
@@ -417,7 +418,7 @@ static lt_ret_t change_pin_impl(ciwi_tr01_t *t, const char *old_pin, const char 
  *   SH2 (boot):    PIN only (MAC-and-Destroy slots, user data 384-511).
  *   SH0 (factory, public key): nothing beyond what every session may do.
  *   Every session: ping, random numbers, read public keys and counters.
- *   Start-up self-tests and all physical sensors enabled (a "DIS" bit cleared = enabled).
+ *   Start-up self-tests and all TROPIC01 internal sensors enabled (a "DIS" bit cleared = enabled).
  */
 static void ciwi_r_config(struct lt_config_t *c)
 {
@@ -472,7 +473,7 @@ static void ciwi_r_config(struct lt_config_t *c)
 
     /* Start-up self-tests (memory BIST, TRNG test) on every boot. */
     c->obj[TR01_CFG_START_UP_IDX] &= ~CIWI_START_UP_DIS_ALL;
-    /* Every physical sensor and integrity check: a detection puts the chip in ALARM mode. */
+    /* Every TROPIC01 internal sensor and integrity check (on the chip die): a detection puts the chip in ALARM mode. */
     c->obj[TR01_CFG_SENSORS_IDX] &= ~CIWI_SENSORS_DIS_ALL;
 }
 

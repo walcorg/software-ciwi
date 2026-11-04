@@ -122,7 +122,7 @@ int main(int argc, char **argv)
                lt_read_whole_R_config(&t.lt, &cfg) == LT_OK);
         EXPECT("R-config: start-up self-tests enabled",
                (cfg.obj[TR01_CFG_START_UP_IDX] & CIWI_START_UP_DIS_ALL) == 0);
-        EXPECT("R-config: all 18 sensors and integrity checks enabled",
+        EXPECT("R-config: all 18 TROPIC01 internal sensors enabled",
                (cfg.obj[TR01_CFG_SENSORS_IDX] & CIWI_SENSORS_DIS_ALL) == 0);
     }
 #endif

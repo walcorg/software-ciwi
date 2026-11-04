@@ -200,7 +200,7 @@ cd tests/host && npm install && make test     # make test-no-policy: without the
 Current result on the model: `make test` 77/77 and 16/16 in `verify.js`. It covers provisioning,
 LOCKED until the PIN, signatures and counter, the access policy enforced by the chip (neither the
 factory key nor the boot key can sign, move the counter, erase the anchor key or rewrite the policy),
-the physical sensors and start-up self-tests enabled in the chip configuration, PIN change keeping
+the TROPIC01 internal sensors and start-up self-tests enabled in the chip configuration, PIN change keeping
 the same anchor key, a damaged or foreign key record, the lock-out after 10 wrong PINs, and the
 reaction to TROPIC01 ALARM mode (injected on the SPI bus, since the model cannot enter it).
 
@@ -231,7 +231,7 @@ keeps the same anchor key. Anchor > Test signatures runs the phase 7 self-test w
 confirmation screens and prints the vectors on the UART. Without a TROPIC01 the interface runs in DEMO
 mode. Settings are stored in NORCOW.
 
-If TROPIC01 reports ALARM mode (its sensors detected tampering or a fault), the CiWi shows
+If TROPIC01 reports ALARM mode (the TROPIC01 internal sensors detected tampering or a fault), the CiWi shows
 "El chip detectó una manipulación", locks and stops: it does not retry, reboot the chip or sign.
 
 ### Test the interface without hardware
