@@ -346,6 +346,18 @@ static void test_message(void)
     ui_run_message("Firmado", "Claim firmado con el TROPIC01. ciwiCounter = 3.", UI_MSG_GOOD);
 }
 
+static void test_tamper(void)
+{
+    printf("== TROPIC01 alarm screen ==\n");
+    fresh(false);
+    ui_show_tamper();
+    snap("tamper");
+    EXPECT("alarm title", strcmp(ui_str(S_TAMPER), "Alerta de seguridad") == 0);
+    EXPECT("alarm text says the chip detected tampering",
+           strncmp(ui_str(S_TAMPER_BODY), "El chip detect\xC3\xB3 una manipulaci\xC3\xB3n", 34) == 0);
+    EXPECT("no OK hint on the alarm screen", strcmp(ui_str(S_TAMPER_HELP), ui_str(S_HELP_OK)) != 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_dir = argv[1];
@@ -356,6 +368,7 @@ int main(int argc, char **argv)
     test_confirm();
     test_lock();
     test_message();
+    test_tamper();
     printf("\n%d passed, %d failed. Screenshots: %s/\n", g_pass, g_fail, g_dir);
     return g_fail ? 1 : 0;
 }

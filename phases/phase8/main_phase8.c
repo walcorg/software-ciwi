@@ -31,7 +31,7 @@
 #include "ui_app.h"
 #include "ui_platform_stm32.h"
 
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
 
 extern void stm32_init(void);
 
@@ -74,6 +74,25 @@ static const char *const *identity_lines(void)
     return g_lines;
 }
 
+/* ------------------------------------------------------------------ tamper */
+
+/**
+ * TROPIC01 reported ALARM mode: its sensors detected an attack or a fault. Show the message and
+ * stop here for good: no retry, no reboot of the chip, no signature. Only a power cycle restarts
+ * the firmware, and it checks the chip again first.
+ */
+static void tamper_halt(void)
+{
+    CIWI_LOG("\r\n[CiWi] TROPIC01 ALARM: tampering detected. CiWi locked, nothing will be signed.\r\n");
+    ui_show_tamper();
+    for (;;) {}
+}
+
+static void check_tamper(void)
+{
+    if (ciwi_tr01_in_alarm(&g_t)) tamper_halt();
+}
+
 /* ------------------------------------------------------------------ PIN */
 
 /** Ask for a new PIN twice. Returns false if the owner cancelled. */
@@ -99,6 +118,7 @@ static bool setup(void)
     ui_show_message(ui_str(S_SETUP), "TROPIC01...", UI_MSG_INFO);
     lt_ret_t r = ciwi_tr01_provision(&g_t, pin, g_uid, sizeof(g_uid));
     memset(pin, 0, sizeof(pin));
+    check_tamper();
     if (r != LT_OK) {
         ui_run_message(ui_str(S_SETUP), lt_ret_verbose(r), UI_MSG_BAD);
         return false;
@@ -110,11 +130,13 @@ static bool setup(void)
 static bool unlock(void)
 {
     if (!g_tr01) return true; /* DEMO mode */
+    check_tamper();
     if (g_t.state == CIWI_TR01_STATE_NEW) return setup();
     if (g_t.state == CIWI_TR01_STATE_READY) ciwi_tr01_lock(&g_t);
     for (;;) {
         uint8_t left = 0;
         ciwi_tr01_attempts_left(&g_t, &left);
+        check_tamper();
         if (left == 0) {
             ui_run_message(ui_str(S_LOCKED), ui_str(S_PIN_LOCKED), UI_MSG_BAD);
             return false;
@@ -128,6 +150,7 @@ static bool unlock(void)
         ui_show_message(ui_str(S_PIN_ENTER), "TROPIC01...", UI_MSG_INFO);
         lt_ret_t r = ciwi_tr01_unlock(&g_t, pin, g_uid, sizeof(g_uid), &left);
         memset(pin, 0, sizeof(pin));
+        check_tamper();
         if (r == LT_OK) return true;
         if (r != LT_FAIL) {                     /* not a wrong PIN: a chip or storage error */
             ui_run_message(ui_str(S_PIN_ENTER), lt_ret_verbose(r), UI_MSG_BAD);
@@ -155,6 +178,7 @@ static void change_pin(void)
     lt_ret_t r = ciwi_tr01_change_pin(&g_t, old, neu, g_uid, sizeof(g_uid));
     memset(old, 0, sizeof(old));
     memset(neu, 0, sizeof(neu));
+    check_tamper();
     if (r == LT_OK) {
         ui_run_message(ui_str(S_CHANGE_PIN), ui_str(S_PIN_CHANGED), UI_MSG_GOOD);
     } else {
@@ -180,6 +204,7 @@ static void emit_json(const char *text)
 
 static bool confirm_ui(const char *title, const char *detail)
 {
+    check_tamper(); /* never ask the owner to approve a signature after an alarm */
     const ui_field_t f[] = {{"Test", "Vectores de prueba (shield de prueba)"}, {"Detalle", detail}};
     ui_confirm_t c = {title, f, 2, true, NULL};
     return ui_run_confirm(&c) == UI_CONFIRM_APPROVED;
@@ -202,6 +227,7 @@ static void anchor_test(void)
     g_checks = g_failed = 0;
     anchor_selftest_io_t io = {emit_json, confirm_ui, result};
     anchor_selftest_run(&g_t, &io);
+    check_tamper();
     CIWI_LOG("\r\n-----BEGIN CIWI ANCHOR VECTORS-----\r\n");
     debug_print(g_json);
     CIWI_LOG("-----END CIWI ANCHOR VECTORS-----\r\n");
@@ -232,9 +258,11 @@ int main(void)
 
     /* TROPIC01: present and provisioned (phase 7) -> real PIN and signatures; else DEMO. */
     ciwi_tr01_state_t st = CIWI_TR01_STATE_UNKNOWN;
-    if (ciwi_tr01_open(&g_t) == LT_OK) {
-        ciwi_tr01_start(&g_t);
-        st = g_t.state;
+    if (ciwi_tr01_open(&g_t) == LT_OK) ciwi_tr01_start(&g_t);
+    st = g_t.state;
+    if (ciwi_tr01_in_alarm(&g_t)) {
+        ui_app_init(plat, NULL, &s);   /* display and language only, no menus */
+        tamper_halt();
     }
     if (st == CIWI_TR01_STATE_LOCKED || st == CIWI_TR01_STATE_NEW) {
         g_tr01 = true;

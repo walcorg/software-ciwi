@@ -121,6 +121,16 @@ static void halt(int fast)
     }
 }
 
+/** TROPIC01 ALARM mode (sensors detected tampering): report it and stop, never retry or sign. */
+static void stop_if_alarm(void)
+{
+    if (!ciwi_tr01_in_alarm(&g_t)) return;
+    CIWI_LOG("\r\n!! El chip detect\xC3\xB3 una manipulaci\xC3\xB3n (TROPIC01 ALARM mode).\r\n");
+    CIWI_LOG("!! The chip detected tampering. CiWi locked: nothing will be signed.\r\n");
+    CIWI_LOG("!! No retry, no reboot of the chip. Power off and inspect the board.\r\n");
+    halt(1);
+}
+
 /* ------------------------------------------------------------------ anchor self-test I/O */
 
 /* The JSON is collected in RAM and printed in one block after the confirmations, so the PASS
@@ -161,6 +171,7 @@ static void print_json(void)
 
 static bool confirm_key(const char *title, const char *detail)
 {
+    stop_if_alarm(); /* never ask for an approval after an alarm */
     CIWI_LOG("\r\n  >>> %s\r\n      %s\r\n      Press KEY to sign (60 s)...\r\n", title, detail);
     bool ok = wait_press(CONFIRM_TIMEOUT_MS);
     CIWI_LOG("      %s\r\n", ok ? "approved" : "timeout: not signed");
@@ -187,6 +198,7 @@ int main(void)
     /* ---- 1. bring-up */
     CIWI_LOG("\r\n== 1. TROPIC01 bring-up (SPI2: PB13 SCK, PB14 MISO, PB15 MOSI, PB12 CS) ==\r\n");
     lt_ret_t r = ciwi_tr01_open(&g_t);
+    stop_if_alarm();
     expect("TROPIC01 answers, application firmware running", r == LT_OK);
     if (r != LT_OK) {
         CIWI_LOG("  Check wiring, 3V3 and GND. LT error: %s\r\n", lt_ret_verbose(r));
@@ -199,6 +211,7 @@ int main(void)
     uint8_t uid[12], left = 0;
     mcu_uid(uid);
     r = ciwi_tr01_start(&g_t);
+    stop_if_alarm();
     if (g_t.state == CIWI_TR01_STATE_FOREIGN) {
         CIWI_LOG("  This STM32 holds keys that this TROPIC01 does not accept.\r\n");
         CIWI_LOG("  Check the wiring and reset. Nothing is erased automatically.\r\n");
@@ -212,6 +225,7 @@ int main(void)
             halt(1);
         }
         r = ciwi_tr01_provision(&g_t, PHASE7_TEST_PIN, uid, sizeof(uid));
+        stop_if_alarm();
         expect("provisioning (boot key, signing key, policy, PIN, anchor key)", r == LT_OK);
         if (r != LT_OK) halt(1);
         ciwi_tr01_lock(&g_t);
@@ -220,6 +234,7 @@ int main(void)
                                                              !ciwi_tr01_anchor_pub(&g_t));
     uint32_t t0 = HAL_GetTick();
     r = ciwi_tr01_unlock(&g_t, PHASE7_TEST_PIN, uid, sizeof(uid), &left);
+    stop_if_alarm();
     CIWI_LOG("  unlock (PIN check + SH1 session): %lu ms, %u attempts left\r\n",
              (unsigned long)(HAL_GetTick() - t0), left);
     if (r != LT_OK) {
@@ -248,6 +263,8 @@ int main(void)
     expect("claim counter", ciwi_tr01_claim_counter(&g_t, &ctr) == LT_OK);
     CIWI_LOG("  ciwiCounter = %lu\r\n", (unsigned long)ctr);
 
+    stop_if_alarm();
+
     /* ---- 4. PIN */
     CIWI_LOG("\r\n== 4. PIN with MAC-and-Destroy ==\r\n");
     expect("lock: back to the boot session", ciwi_tr01_lock(&g_t) == LT_OK &&
@@ -259,10 +276,13 @@ int main(void)
            ciwi_tr01_unlock(&g_t, PHASE7_TEST_PIN, uid, sizeof(uid), &left) == LT_OK &&
                left == CIWI_PIN_ATTEMPTS);
 
+    stop_if_alarm();
+
     /* ---- 5. Anchor Protocol */
     CIWI_LOG("\r\n== 5. Anchor Protocol (TEST shield key; confirm each signature with KEY) ==\r\n");
     anchor_selftest_io_t io = {.emit = emit_json, .confirm = confirm_key, .result = result_line};
     anchor_selftest_run(&g_t, &io);
+    stop_if_alarm();
     expect("vectors fit in the buffer", !g_json_overflow);
     CIWI_LOG("\r\n-----BEGIN CIWI ANCHOR VECTORS-----\r\n");
     print_json();

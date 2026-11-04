@@ -46,7 +46,8 @@ CFLAGS := -O1 -g -std=gnu11 -Wall -Wno-unused-function -DCIWI_HOST $(LT_DEFS) $(
           -I$(LT)/cal/trezor_crypto -I$(LT)/hal/posix/tcp -I$(TC) -I$(TC)/aes
 
 ciwi_host: $(CIWI_SRCS) $(LT_SRCS) $(TC_SRCS) $(wildcard $(ROOT)/tropic/*.h $(ROOT)/anchor/*.h)
-	$(CC) $(CFLAGS) $(CIWI_SRCS) $(LT_SRCS) $(TC_SRCS) -o $@
+	$(CC) $(CFLAGS) $(CIWI_SRCS) $(LT_SRCS) $(TC_SRCS) -o $@ \
+	    -Wl,--wrap=lt_port_spi_transfer -Wl,--wrap=lt_reboot
 
 test: ciwi_host
 	@rm -f ciwi-keystore.* vectors.json

@@ -62,6 +62,12 @@ static const char *const T[S__COUNT][2] = {
     [S_PIN_OLD] = {"PIN actual", "Current PIN"},
     [S_PIN_CHANGED] = {"PIN cambiado.", "PIN changed."},
     [S_SETUP] = {"Configurar CiWi", "Set up CiWi"},
+    [S_TAMPER] = {"Alerta de seguridad", "Security alert"},
+    [S_TAMPER_BODY] = {"El chip detect\xC3\xB3 una manipulaci\xC3\xB3n. CiWi bloqueada: no se "
+                       "firmar\xC3\xA1 nada. Contacta a WALCORG.",
+                       "The chip detected tampering. CiWi locked: nothing will be signed. "
+                       "Contact WALCORG."},
+    [S_TAMPER_HELP] = {"Apaga la CiWi", "Power off the CiWi"},
 };
 
 void ui_set_lang(ui_lang_t lang) { g_lang = lang == UI_LANG_EN ? UI_LANG_EN : UI_LANG_ES; }

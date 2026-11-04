@@ -256,13 +256,23 @@ static ui_color_t kind_color(ui_msg_kind_t k)
     return k == UI_MSG_GOOD ? UI_C_GOOD : k == UI_MSG_BAD ? UI_C_BAD : UI_C_ACCENT;
 }
 
-void ui_show_message(const char *title, const char *body, ui_msg_kind_t kind)
+static void show_message(const char *title, const char *body, ui_msg_kind_t kind, const char *help)
 {
-    chrome(title, false, ui_str(S_HELP_OK));
+    chrome(title, false, help);
     ui_ring(UI_W / 2, Y_CONTENT + 80, 40, 6, kind_color(kind));
     const char *mark = kind == UI_MSG_GOOD ? "\xE2\x9C\x93" : kind == UI_MSG_BAD ? "!" : "i";
     ui_text_center(UI_W / 2, Y_CONTENT + 64, mark, 4, kind_color(kind), UI_C_BG);
     text_block(16, Y_CONTENT + 148, body ? body : "", UI_C_TEXT, Y_HELP - 8);
+}
+
+void ui_show_message(const char *title, const char *body, ui_msg_kind_t kind)
+{
+    show_message(title, body, kind, ui_str(S_HELP_OK));
+}
+
+void ui_show_tamper(void)
+{
+    show_message(ui_str(S_TAMPER), ui_str(S_TAMPER_BODY), UI_MSG_BAD, ui_str(S_TAMPER_HELP));
 }
 
 void ui_run_message(const char *title, const char *body, ui_msg_kind_t kind)

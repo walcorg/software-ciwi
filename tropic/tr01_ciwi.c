@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "ciwi_log.h"
+#include "lt_l3_process.h"
 #include "tr01_pin.h"
 #include "tr01_platform.h"
 
@@ -74,6 +75,38 @@ static void session_close(ciwi_tr01_t *t)
     }
 }
 
+/* ================================================================ alarm mode
+ *
+ * TROPIC01 enters ALARM mode when one of its sensors (light/laser, EM pulse, voltage, glitch,
+ * temperature, active shield, bit flips, self-tests) detects an attack or a fault. From then on
+ * every request returns LT_L1_CHIP_ALARM_MODE. The CiWi treats this as tampering: the state goes
+ * to ALARM, the session keys are wiped in RAM without talking to the chip, and every function
+ * below refuses to run. Nothing is retried, the chip is not rebooted, nothing is signed. Only a
+ * power cycle starts the firmware again, and it checks the chip mode before anything else.
+ */
+
+static void enter_alarm(ciwi_tr01_t *t)
+{
+    if (t->state != CIWI_TR01_STATE_ALARM) {
+        CIWI_LOG("[TR01] ALARM: TROPIC01 detected tampering or a fault. CiWi locked.\r\n");
+    }
+    lt_l3_invalidate_host_session_data(&t->lt.l3); /* no traffic: the chip will not answer */
+    t->session_open = false;
+    t->state = CIWI_TR01_STATE_ALARM;
+    t->anchor_ready = false;
+    memzero(t->anchor_pub, sizeof(t->anchor_pub));
+    memzero(t->ciwi_id, sizeof(t->ciwi_id));
+}
+
+/** Every result from the chip passes through here. */
+static lt_ret_t watch(ciwi_tr01_t *t, lt_ret_t r)
+{
+    if (r == LT_L1_CHIP_ALARM_MODE) enter_alarm(t);
+    return r;
+}
+
+bool ciwi_tr01_in_alarm(const ciwi_tr01_t *t) { return t->state == CIWI_TR01_STATE_ALARM; }
+
 /* ================================================================ open / info */
 
 lt_ret_t ciwi_tr01_open(ciwi_tr01_t *t)
@@ -84,13 +117,25 @@ lt_ret_t ciwi_tr01_open(ciwi_tr01_t *t)
         return LT_HAL_ERROR;
     }
     t->lt.l3.crypto_ctx = &t->crypto;
-    CHECK(lt_init(&t->lt));
+    lt_ret_t r = watch(t, lt_init(&t->lt)); /* lt_init already talks to the chip */
+    if (r != LT_OK) {
+        CIWI_LOG("[TR01] lt_init failed: %s\r\n", lt_ret_verbose(r));
+        return r;
+    }
 
     lt_tr01_mode_t mode;
-    lt_ret_t r = lt_get_tr01_mode(&t->lt, &mode);
+    r = lt_get_tr01_mode(&t->lt, &mode);
+    if (r == LT_OK && mode == LT_TR01_ALARM) {
+        enter_alarm(t);              /* never reboot out of an alarm */
+        return LT_L1_CHIP_ALARM_MODE;
+    }
     if (r != LT_OK || mode != LT_TR01_APPLICATION) {
         /* After power-up the chip may still be in its start-up (bootloader) mode. */
-        CHECK(lt_reboot(&t->lt, TR01_REBOOT));
+        r = watch(t, lt_reboot(&t->lt, TR01_REBOOT));
+        if (r != LT_OK) {
+            CIWI_LOG("[TR01] reboot to application failed: %s\r\n", lt_ret_verbose(r));
+            return r;
+        }
     }
     return LT_OK;
 }
@@ -103,7 +148,7 @@ void ciwi_tr01_close(ciwi_tr01_t *t)
     t->anchor_ready = false;
 }
 
-lt_ret_t ciwi_tr01_print_info(ciwi_tr01_t *t)
+static lt_ret_t print_info_impl(ciwi_tr01_t *t)
 {
     struct lt_chip_id_t id;
     uint8_t riscv[TR01_L2_GET_INFO_RISCV_FW_SIZE];
@@ -123,7 +168,7 @@ lt_ret_t ciwi_tr01_print_info(ciwi_tr01_t *t)
     return LT_OK;
 }
 
-lt_ret_t ciwi_tr01_chip_serial_hash(ciwi_tr01_t *t, uint8_t out[32])
+static lt_ret_t chip_serial_hash_impl(ciwi_tr01_t *t, uint8_t out[32])
 {
     struct lt_chip_id_t id;
     CHECK(lt_get_info_chip_id(&t->lt, &id));
@@ -283,7 +328,7 @@ static lt_ret_t new_x25519(ciwi_tr01_t *t, uint8_t priv[32], uint8_t pub[32])
 
 /* ================================================================ boot, unlock, lock */
 
-lt_ret_t ciwi_tr01_start(ciwi_tr01_t *t)
+static lt_ret_t start_impl(ciwi_tr01_t *t)
 {
     uint8_t priv[32], pub[32];
     t->anchor_ready = false;
@@ -314,7 +359,7 @@ static lt_ret_t enter_ready(ciwi_tr01_t *t, const uint8_t priv[32], const uint8_
     return r;
 }
 
-lt_ret_t ciwi_tr01_unlock(ciwi_tr01_t *t, const char *pin, const uint8_t *bind, uint8_t bind_len,
+static lt_ret_t unlock_impl(ciwi_tr01_t *t, const char *pin, const uint8_t *bind, uint8_t bind_len,
                           uint8_t *attempts_left)
 {
     uint8_t pin_key[CIWI_PIN_KEY_LEN], priv[32], pub[32];
@@ -335,21 +380,21 @@ lt_ret_t ciwi_tr01_unlock(ciwi_tr01_t *t, const char *pin, const uint8_t *bind, 
     return r;
 }
 
-lt_ret_t ciwi_tr01_lock(ciwi_tr01_t *t)
+static lt_ret_t lock_impl(ciwi_tr01_t *t)
 {
     session_close(t);
     t->anchor_ready = false;
     return ciwi_tr01_start(t);
 }
 
-lt_ret_t ciwi_tr01_attempts_left(ciwi_tr01_t *t, uint8_t *left)
+static lt_ret_t attempts_left_impl(ciwi_tr01_t *t, uint8_t *left)
 {
     *left = 0;
     if (t->state != CIWI_TR01_STATE_LOCKED) return LT_HOST_NO_SESSION; /* SH2 reads it */
     return ciwi_pin_attempts_left(t, left);
 }
 
-lt_ret_t ciwi_tr01_change_pin(ciwi_tr01_t *t, const char *old_pin, const char *new_pin,
+static lt_ret_t change_pin_impl(ciwi_tr01_t *t, const char *old_pin, const char *new_pin,
                               const uint8_t *bind, uint8_t bind_len)
 {
     uint8_t pin_key[CIWI_PIN_KEY_LEN], priv[32], pub[32];
@@ -372,6 +417,7 @@ lt_ret_t ciwi_tr01_change_pin(ciwi_tr01_t *t, const char *old_pin, const char *n
  *   SH2 (boot):    PIN only (MAC-and-Destroy slots, user data 384-511).
  *   SH0 (factory, public key): nothing beyond what every session may do.
  *   Every session: ping, random numbers, read public keys and counters.
+ *   Start-up self-tests and all physical sensors enabled (a "DIS" bit cleared = enabled).
  */
 static void ciwi_r_config(struct lt_config_t *c)
 {
@@ -423,6 +469,11 @@ static void ciwi_r_config(struct lt_config_t *c)
 
     c->obj[TR01_CFG_UAP_PING_IDX] |= ALL;
     c->obj[TR01_CFG_UAP_RANDOM_VALUE_GET_IDX] |= ALL;
+
+    /* Start-up self-tests (memory BIST, TRNG test) on every boot. */
+    c->obj[TR01_CFG_START_UP_IDX] &= ~CIWI_START_UP_DIS_ALL;
+    /* Every physical sensor and integrity check: a detection puts the chip in ALARM mode. */
+    c->obj[TR01_CFG_SENSORS_IDX] &= ~CIWI_SENSORS_DIS_ALL;
 }
 
 static lt_ret_t slot_must_be_empty(ciwi_tr01_t *t, lt_pkey_index_t slot)
@@ -437,7 +488,7 @@ static lt_ret_t slot_must_be_empty(ciwi_tr01_t *t, lt_pkey_index_t slot)
     return r == LT_L3_SLOT_EMPTY ? LT_OK : r;
 }
 
-lt_ret_t ciwi_tr01_provision(ciwi_tr01_t *t, const char *pin, const uint8_t *bind,
+static lt_ret_t provision_impl(ciwi_tr01_t *t, const char *pin, const uint8_t *bind,
                              uint8_t bind_len)
 {
     uint8_t sh1_priv[32], sh1_pub[32], boot[64], pin_key[CIWI_PIN_KEY_LEN];
@@ -554,7 +605,7 @@ static void normalise_low_s(uint8_t sig[64])
     }
 }
 
-lt_ret_t ciwi_tr01_anchor_sign(ciwi_tr01_t *t, const uint8_t digest[32], uint8_t sig_rs[64])
+static lt_ret_t anchor_sign_impl(ciwi_tr01_t *t, const uint8_t digest[32], uint8_t sig_rs[64])
 {
     if (!t->anchor_ready || !t->session_open) return LT_HOST_NO_SESSION;
 
@@ -572,7 +623,7 @@ lt_ret_t ciwi_tr01_anchor_sign(ciwi_tr01_t *t, const uint8_t digest[32], uint8_t
     return LT_OK;
 }
 
-lt_ret_t ciwi_tr01_claim_counter(ciwi_tr01_t *t, uint64_t *ciwi_counter)
+static lt_ret_t claim_counter_impl(ciwi_tr01_t *t, uint64_t *ciwi_counter)
 {
     uint32_t v;
     CHECK(lt_mcounter_get(&t->lt, CIWI_TR01_CLAIM_COUNTER, &v));
@@ -581,13 +632,13 @@ lt_ret_t ciwi_tr01_claim_counter(ciwi_tr01_t *t, uint64_t *ciwi_counter)
     return LT_OK;
 }
 
-lt_ret_t ciwi_tr01_next_claim_counter(ciwi_tr01_t *t, uint64_t *ciwi_counter)
+static lt_ret_t next_claim_counter_impl(ciwi_tr01_t *t, uint64_t *ciwi_counter)
 {
     CHECK(lt_mcounter_update(&t->lt, CIWI_TR01_CLAIM_COUNTER));
     return ciwi_tr01_claim_counter(t, ciwi_counter);
 }
 
-lt_ret_t ciwi_tr01_random(ciwi_tr01_t *t, uint8_t *buf, uint16_t len)
+static lt_ret_t random_impl(ciwi_tr01_t *t, uint8_t *buf, uint16_t len)
 {
     uint8_t chunk[TR01_RANDOM_VALUE_GET_LEN_MAX];
     uint8_t mcu[TR01_RANDOM_VALUE_GET_LEN_MAX];
@@ -603,10 +654,73 @@ lt_ret_t ciwi_tr01_random(ciwi_tr01_t *t, uint8_t *buf, uint16_t len)
     return LT_OK;
 }
 
-lt_ret_t ciwi_tr01_ping(ciwi_tr01_t *t)
+static lt_ret_t ping_impl(ciwi_tr01_t *t)
 {
     static const uint8_t msg[] = "CiWi <-> TROPIC01 secure channel";
     uint8_t back[sizeof(msg)];
     CHECK(lt_ping(&t->lt, msg, back, sizeof(msg)));
     return memcmp(msg, back, sizeof(msg)) == 0 ? LT_OK : LT_FAIL;
 }
+
+/* ================================================================ public entry points
+ *
+ * Each one refuses to run in ALARM and passes the chip's answer through watch().
+ */
+
+#define GUARDED(call)                                                            \
+    do {                                                                         \
+        if (t->state == CIWI_TR01_STATE_ALARM) return LT_L1_CHIP_ALARM_MODE;     \
+        return watch(t, (call));                                                 \
+    } while (0)
+
+lt_ret_t ciwi_tr01_print_info(ciwi_tr01_t *t) { GUARDED(print_info_impl(t)); }
+lt_ret_t ciwi_tr01_chip_serial_hash(ciwi_tr01_t *t, uint8_t out[32])
+{
+    GUARDED(chip_serial_hash_impl(t, out));
+}
+lt_ret_t ciwi_tr01_start(ciwi_tr01_t *t) { GUARDED(start_impl(t)); }
+lt_ret_t ciwi_tr01_unlock(ciwi_tr01_t *t, const char *pin, const uint8_t *bind, uint8_t bind_len,
+                          uint8_t *attempts_left)
+{
+    if (attempts_left) *attempts_left = 0;
+    GUARDED(unlock_impl(t, pin, bind, bind_len, attempts_left));
+}
+lt_ret_t ciwi_tr01_lock(ciwi_tr01_t *t) { GUARDED(lock_impl(t)); }
+lt_ret_t ciwi_tr01_attempts_left(ciwi_tr01_t *t, uint8_t *left)
+{
+    *left = 0;
+    GUARDED(attempts_left_impl(t, left));
+}
+lt_ret_t ciwi_tr01_change_pin(ciwi_tr01_t *t, const char *old_pin, const char *new_pin,
+                              const uint8_t *bind, uint8_t bind_len)
+{
+    GUARDED(change_pin_impl(t, old_pin, new_pin, bind, bind_len));
+}
+lt_ret_t ciwi_tr01_provision(ciwi_tr01_t *t, const char *pin, const uint8_t *bind,
+                             uint8_t bind_len)
+{
+    GUARDED(provision_impl(t, pin, bind, bind_len));
+}
+lt_ret_t ciwi_tr01_anchor_sign(ciwi_tr01_t *t, const uint8_t digest[32], uint8_t sig_rs[64])
+{
+    if (t->state == CIWI_TR01_STATE_ALARM) {
+        memzero(sig_rs, 64);
+        return LT_L1_CHIP_ALARM_MODE;
+    }
+    lt_ret_t r = watch(t, anchor_sign_impl(t, digest, sig_rs));
+    if (r != LT_OK) memzero(sig_rs, 64);
+    return r;
+}
+lt_ret_t ciwi_tr01_claim_counter(ciwi_tr01_t *t, uint64_t *ciwi_counter)
+{
+    GUARDED(claim_counter_impl(t, ciwi_counter));
+}
+lt_ret_t ciwi_tr01_next_claim_counter(ciwi_tr01_t *t, uint64_t *ciwi_counter)
+{
+    GUARDED(next_claim_counter_impl(t, ciwi_counter));
+}
+lt_ret_t ciwi_tr01_random(ciwi_tr01_t *t, uint8_t *buf, uint16_t len)
+{
+    GUARDED(random_impl(t, buf, len));
+}
+lt_ret_t ciwi_tr01_ping(ciwi_tr01_t *t) { GUARDED(ping_impl(t)); }

@@ -18,10 +18,24 @@ signing session (SH1, **READY**). Locking (MENU held, auto-lock) closes the sign
 wrong PINs the PIN key, and with it SH1, is gone for good: the anchor key can no longer be used, and
 the CiWi must be re-provisioned on a new pairing slot and registered again.
 
-The access policy (R-config) is written at provisioning and enforced by TROPIC01. Only the SH1
+The access policy (R-config) is written at provisioning and enforced by TROPIC01. It also enables
+the chip's physical sensors (next section). Only the SH1
 session can rewrite it, so the public factory key cannot undo it. Checked on the TROPIC01 model in
 `tests/host` (section 4b): neither SH0 nor SH2 can sign, move the counter, erase the anchor key or
 rewrite the policy, and SH0 cannot touch the PIN slots.
+
+## Physical sensors and ALARM mode
+
+The access policy also turns on the TROPIC01 start-up self-tests and all its sensors (light/laser,
+EM pulse, voltage, glitch, temperature, oscillator, active shield, CPU alert and the bit-flip
+detectors of every memory); the factory configuration leaves them off. When one of them fires the
+chip enters ALARM mode and answers every request with `LT_L1_CHIP_ALARM_MODE`.
+
+The firmware treats that answer as tampering, wherever it appears: the session keys are wiped in
+RAM, the state becomes ALARM, and every later call is refused without talking to the chip. The
+interface shows "El chip detectó una manipulación" and stops. It does not retry, does not reboot
+the chip out of ALARM mode at power-up, and does not ask the owner to approve any signature. The
+model cannot enter ALARM mode, so `tests/host` (section 9) injects the ALARM bit on the SPI bus.
 
 ## Why two pairing keys: side channels on repeated scalar multiplications
 

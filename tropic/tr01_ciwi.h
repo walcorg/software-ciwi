@@ -35,6 +35,7 @@
 #include "libtropic.h"
 #include "libtropic_common.h"
 #include "libtropic_trezor_crypto.h"
+#include "tropic01_bootloader_co.h"
 
 /* ------------------------------------------------------------------ configuration */
 
@@ -66,6 +67,25 @@
 #define CIWI_TR01_ANCHOR_SLOT    TR01_ECC_SLOT_0
 #define CIWI_TR01_CLAIM_COUNTER  TR01_MCOUNTER_INDEX_0
 
+/** R-config start-up bits cleared by the CiWi policy: memory BIST and TRNG test on every boot. */
+#define CIWI_START_UP_DIS_ALL                                                                   \
+    (BOOTLOADER_CO_CFG_START_UP_MBIST_DIS_MASK | BOOTLOADER_CO_CFG_START_UP_RNGTEST_DIS_MASK)
+
+/** R-config sensor bits cleared by the CiWi policy: every sensor and integrity check enabled. */
+#define CIWI_SENSORS_DIS_ALL                                                                    \
+    (BOOTLOADER_CO_CFG_SENSORS_PTRNG0_TEST_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_PTRNG1_TEST_DIS_MASK | \
+     BOOTLOADER_CO_CFG_SENSORS_OSCILLATOR_MON_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_SHIELD_DIS_MASK | \
+     BOOTLOADER_CO_CFG_SENSORS_VOLTAGE_MON_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_GLITCH_DET_DIS_MASK | \
+     BOOTLOADER_CO_CFG_SENSORS_TEMP_SENS_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_LASER_DET_DIS_MASK |   \
+     BOOTLOADER_CO_CFG_SENSORS_EM_PULSE_DET_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_CPU_ALERT_DIS_MASK | \
+     BOOTLOADER_CO_CFG_SENSORS_PIN_VERIF_BIT_FLIP_DIS_MASK |                                    \
+     BOOTLOADER_CO_CFG_SENSORS_SCB_BIT_FLIP_DIS_MASK | BOOTLOADER_CO_CFG_SENSORS_CPB_BIT_FLIP_DIS_MASK | \
+     BOOTLOADER_CO_CFG_SENSORS_ECC_BIT_FLIP_DIS_MASK |                                          \
+     BOOTLOADER_CO_CFG_SENSORS_R_MEM_BIT_FLIP_DIS_MASK |                                        \
+     BOOTLOADER_CO_CFG_SENSORS_EKDB_BIT_FLIP_DIS_MASK |                                         \
+     BOOTLOADER_CO_CFG_SENSORS_I_MEM_BIT_FLIP_DIS_MASK |                                        \
+     BOOTLOADER_CO_CFG_SENSORS_PLATFORM_BIT_FLIP_DIS_MASK)
+
 /** Anchor Protocol curve identifier for P-256. */
 #define CIWI_CURVE_P256 1
 
@@ -77,6 +97,7 @@ typedef enum {
     CIWI_TR01_STATE_LOCKED,    /**< Boot session (SH2) open: the PIN is needed to sign. */
     CIWI_TR01_STATE_READY,     /**< Signing session (SH1) open: anchor key usable. */
     CIWI_TR01_STATE_FOREIGN,   /**< This STM32 has keys, but the chip rejects them. */
+    CIWI_TR01_STATE_ALARM,     /**< TROPIC01 is in ALARM mode (tampering): everything refused. */
 } ciwi_tr01_state_t;
 
 typedef struct {
@@ -92,8 +113,19 @@ typedef struct {
 
 /* ------------------------------------------------------------------ API */
 
-/** Attach the bus, initialise libtropic and make sure TROPIC01 runs its application firmware. */
+/**
+ * Attach the bus, initialise libtropic and make sure TROPIC01 runs its application firmware.
+ * Returns LT_L1_CHIP_ALARM_MODE (state ALARM) if the chip is in ALARM mode; it is never rebooted
+ * out of it.
+ */
 lt_ret_t ciwi_tr01_open(ciwi_tr01_t *t);
+
+/**
+ * True once TROPIC01 has reported ALARM mode (sensors detected tampering or a fault). Every
+ * function then returns LT_L1_CHIP_ALARM_MODE without talking to the chip. The firmware must show
+ * the tamper message and stop: no retry, no reboot, no signature.
+ */
+bool ciwi_tr01_in_alarm(const ciwi_tr01_t *t);
 
 /** Close any session and release the bus. */
 void ciwi_tr01_close(ciwi_tr01_t *t);

@@ -108,4 +108,7 @@ void ui_run_message(const char *title, const char *body, ui_msg_kind_t kind);
 /** Show a message without waiting (e.g. "Firmando…"). */
 void ui_show_message(const char *title, const char *body, ui_msg_kind_t kind);
 
+/** TROPIC01 alarm screen ("El chip detectó una manipulación"). No control does anything. */
+void ui_show_tamper(void);
+
 #endif /* UI_APP_H */

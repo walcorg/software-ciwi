@@ -57,6 +57,32 @@ static void fill(uint8_t *b, size_t n, uint8_t seed)
     for (size_t i = 0; i < n; i++) b[i] = (uint8_t)(seed + 7 * i);
 }
 
+/* ------------------------------------------------------------- alarm injection
+ *
+ * The model cannot enter ALARM mode, so the test sets the ALARM bit of CHIP_STATUS (the first
+ * byte the chip clocks out) in what the SPI port returns. Linked with
+ * -Wl,--wrap=lt_port_spi_transfer -Wl,--wrap=lt_reboot.
+ */
+static bool g_inject_alarm;
+static int g_reboots;
+
+lt_ret_t __real_lt_port_spi_transfer(lt_l2_state_t *s2, uint8_t offset, uint16_t tx_len,
+                                     uint32_t timeout_ms);
+lt_ret_t __wrap_lt_port_spi_transfer(lt_l2_state_t *s2, uint8_t offset, uint16_t tx_len,
+                                     uint32_t timeout_ms)
+{
+    lt_ret_t r = __real_lt_port_spi_transfer(s2, offset, tx_len, timeout_ms);
+    if (r == LT_OK && g_inject_alarm && offset == 0) s2->buff[0] |= 0x02; /* ALARM bit */
+    return r;
+}
+
+lt_ret_t __real_lt_reboot(lt_handle_t *h, const lt_startup_id_t startup_id);
+lt_ret_t __wrap_lt_reboot(lt_handle_t *h, const lt_startup_id_t startup_id)
+{
+    g_reboots++;
+    return __real_lt_reboot(h, startup_id);
+}
+
 int main(int argc, char **argv)
 {
     const char *out = argc > 1 ? argv[1] : "vectors.json";
@@ -89,6 +115,17 @@ int main(int argc, char **argv)
     EXPECT("re-open", ciwi_tr01_open(&t) == LT_OK);
     EXPECT("start: boot session SH2, state LOCKED",
            ciwi_tr01_start(&t) == LT_OK && t.state == CIWI_TR01_STATE_LOCKED);
+#if CIWI_TR01_APPLY_RCONFIG
+    {
+        struct lt_config_t cfg;
+        EXPECT("R-config readable",
+               lt_read_whole_R_config(&t.lt, &cfg) == LT_OK);
+        EXPECT("R-config: start-up self-tests enabled",
+               (cfg.obj[TR01_CFG_START_UP_IDX] & CIWI_START_UP_DIS_ALL) == 0);
+        EXPECT("R-config: all 18 sensors and integrity checks enabled",
+               (cfg.obj[TR01_CFG_SENSORS_IDX] & CIWI_SENSORS_DIS_ALL) == 0);
+    }
+#endif
     uint8_t dg[32], sig[64];
     fill(dg, 32, 0xa0);
     EXPECT("LOCKED: no anchor key, no signature",
@@ -223,6 +260,37 @@ int main(int argc, char **argv)
     EXPECT("the right PIN no longer unlocks",
            ciwi_tr01_unlock(&t, "13579", bind, sizeof(bind), NULL) != LT_OK &&
                t.state == CIWI_TR01_STATE_LOCKED);
+
+    printf("== 9. TROPIC01 ALARM mode (tampering): everything refused, nothing retried ==\n");
+    EXPECT("before: LOCKED, ping works", t.state == CIWI_TR01_STATE_LOCKED &&
+                                             ciwi_tr01_ping(&t) == LT_OK && !ciwi_tr01_in_alarm(&t));
+    g_inject_alarm = true;
+    EXPECT("chip reports ALARM: ping returns LT_L1_CHIP_ALARM_MODE",
+           ciwi_tr01_ping(&t) == LT_L1_CHIP_ALARM_MODE);
+    EXPECT("state ALARM, session dropped, anchor key forgotten",
+           ciwi_tr01_in_alarm(&t) && t.state == CIWI_TR01_STATE_ALARM && !t.session_open &&
+               !ciwi_tr01_anchor_pub(&t) && !ciwi_tr01_ciwi_id(&t));
+    g_inject_alarm = false;                           /* even if the chip answered again... */
+    memset(sig, 0xee, sizeof(sig));
+    EXPECT("...no signature", ciwi_tr01_anchor_sign(&t, dg, sig) == LT_L1_CHIP_ALARM_MODE &&
+                                  sig[0] == 0 && sig[63] == 0);
+    EXPECT("...no PIN check", ciwi_tr01_unlock(&t, "13579", bind, sizeof(bind), &left) ==
+                                  LT_L1_CHIP_ALARM_MODE && left == 0);
+    EXPECT("...no new session", ciwi_tr01_start(&t) == LT_L1_CHIP_ALARM_MODE &&
+                                    ciwi_tr01_lock(&t) == LT_L1_CHIP_ALARM_MODE);
+    EXPECT("...no provisioning, counter or random",
+           ciwi_tr01_provision(&t, "1111", bind, sizeof(bind)) == LT_L1_CHIP_ALARM_MODE &&
+               ciwi_tr01_next_claim_counter(&t, &c0) == LT_L1_CHIP_ALARM_MODE &&
+               ciwi_tr01_random(&t, rnd, 16) == LT_L1_CHIP_ALARM_MODE);
+    EXPECT("still ALARM", ciwi_tr01_in_alarm(&t));
+    ciwi_tr01_close(&t);
+    g_inject_alarm = true;
+    g_reboots = 0;
+    EXPECT("power-up in ALARM: open refuses, state ALARM",
+           ciwi_tr01_open(&t) == LT_L1_CHIP_ALARM_MODE && ciwi_tr01_in_alarm(&t));
+    EXPECT("power-up in ALARM: no reboot attempted", g_reboots == 0);
+    EXPECT("power-up in ALARM: start refused", ciwi_tr01_start(&t) == LT_L1_CHIP_ALARM_MODE);
+    g_inject_alarm = false;
 
     ciwi_tr01_close(&t);
     printf("\n%d passed, %d failed. Vectors: %s\n", g_pass, g_fail, out);

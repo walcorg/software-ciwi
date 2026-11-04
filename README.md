@@ -197,11 +197,12 @@ pip install https://github.com/tropicsquare/ts-tvl/releases/download/2.7/tvl-2.7
 cd tests/host && npm install && make test     # make test-no-policy: without the access policy
 ```
 
-Current result on the model: `make test` 63/63 and 16/16 in `verify.js`. It covers provisioning,
+Current result on the model: `make test` 77/77 and 16/16 in `verify.js`. It covers provisioning,
 LOCKED until the PIN, signatures and counter, the access policy enforced by the chip (neither the
 factory key nor the boot key can sign, move the counter, erase the anchor key or rewrite the policy),
-PIN change keeping the same anchor key, a damaged or foreign key record, and the lock-out after 10
-wrong PINs.
+the physical sensors and start-up self-tests enabled in the chip configuration, PIN change keeping
+the same anchor key, a damaged or foreign key record, the lock-out after 10 wrong PINs, and the
+reaction to TROPIC01 ALARM mode (injected on the SPI bus, since the model cannot enter it).
 
 ## Phase 8: the CiWi interface
 
@@ -230,6 +231,9 @@ keeps the same anchor key. Anchor > Test signatures runs the phase 7 self-test w
 confirmation screens and prints the vectors on the UART. Without a TROPIC01 the interface runs in DEMO
 mode. Settings are stored in NORCOW.
 
+If TROPIC01 reports ALARM mode (its sensors detected tampering or a fault), the CiWi shows
+"El chip detectó una manipulación", locks and stops: it does not retry, reboot the chip or sign.
+
 ### Test the interface without hardware
 
 ```bash
@@ -237,7 +241,7 @@ cd tests/ui && make test      # needs Pillow for the screenshots (pip install pi
 ```
 
 The interface code is compiled for a PC, driven by a script (wheel turns, clicks, holds, taps) on a
-simulated clock, and checked: 16 checks, including that touch and emulated input can never approve,
+simulated clock, and checked: 19 checks, including that touch and emulated input can never approve,
 that a hold released at 1 s does not sign, that invalid shield data can only be rejected, and that
 auto-lock rejects a pending signature. Screenshots of every screen go to `tests/ui/shots/`.
 
