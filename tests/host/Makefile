@@ -4,6 +4,8 @@
 #   make            build ./ciwi_host
 #   make test          start the model, run ciwi_host, then verify.js
 #   make test-no-policy  same, without the CiWi access policy (development option)
+#   make test-old-fw     a model that reports TROPIC01 firmware 2.0.0: provisioning refused
+#                        (security advisory ODR_TR01_SA_2026042000); also run by make test
 #
 # Needs: gcc, the model server (pip install ts-tvl, see README.md), node + npm for verify.js.
 # =============================================================================
@@ -55,6 +57,16 @@ test: ciwi_host
 	 for i in $$(seq 60); do grep -q 'Listening for new connection' model.log 2>/dev/null && break; sleep 0.5; done
 	@./ciwi_host vectors.json; status=$$?; kill `cat model.pid`; rm -f model.pid; \
 	 test $$status -eq 0 && node verify.js vectors.json
+	@$(MAKE) --no-print-directory test-old-fw
+
+# The same model, reporting application firmware 2.0.0 (below the 2.1.0 the CiWi requires).
+test-old-fw: ciwi_host
+	@rm -f ciwi-keystore.*
+	@cp $(MODEL_CFG) model_old_fw.yml && echo 'riscv_fw_version: 2.0.0' >> model_old_fw.yml
+	@$(MODEL) tcp -c model_old_fw.yml > model.log 2>&1 & echo $$! > model.pid; \
+	 for i in $$(seq 60); do grep -q 'Listening for new connection' model.log 2>/dev/null && break; sleep 0.5; done
+	@./ciwi_host --old-fw; status=$$?; kill `cat model.pid`; rm -f model.pid model_old_fw.yml; \
+	 test $$status -eq 0
 
 # Same run WITHOUT the access policy (development option): everything works, but the PIN does
 # not protect the anchor key. The policy checks (section 4b) are skipped.
@@ -64,6 +76,6 @@ test-no-policy:
 	$(MAKE) -B ciwi_host
 
 clean:
-	rm -f ciwi_host ciwi-keystore.* vectors.json model.log model.pid
+	rm -f ciwi_host ciwi-keystore.* vectors.json model.log model.pid model_old_fw.yml
 
-.PHONY: test test-no-policy clean
+.PHONY: test test-no-policy test-old-fw clean

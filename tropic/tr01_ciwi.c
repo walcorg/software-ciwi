@@ -169,6 +169,24 @@ static lt_ret_t print_info_impl(ciwi_tr01_t *t)
     return LT_OK;
 }
 
+static lt_ret_t fw_version_impl(ciwi_tr01_t *t, uint32_t *version)
+{
+    uint8_t v[TR01_L2_GET_INFO_RISCV_FW_SIZE];
+    *version = 0;
+    CHECK(lt_get_info_riscv_fw_ver(&t->lt, v));
+    *version = CIWI_TR01_FW(v[3], v[2], v[1]); /* v[0]: build bits, ignored */
+    return LT_OK;
+}
+
+static lt_ret_t fw_ok_impl(ciwi_tr01_t *t, bool *ok)
+{
+    uint32_t v;
+    *ok = false;
+    CHECK(fw_version_impl(t, &v));
+    *ok = v >= CIWI_TR01_MIN_FW;
+    return LT_OK;
+}
+
 static lt_ret_t chip_serial_hash_impl(ciwi_tr01_t *t, uint8_t out[32])
 {
     struct lt_chip_id_t id;
@@ -500,6 +518,19 @@ static lt_ret_t provision_impl(ciwi_tr01_t *t, const char *pin, const uint8_t *b
         return LT_FAIL;
     }
 
+    /* ODR_TR01_SA_2026042000: application firmware older than 2.1.0 leaks the ECC private keys
+     * to an electromagnetic template attack. Nothing is written to the chip on such firmware. */
+    uint32_t fw;
+    CHECK(fw_version_impl(t, &fw));
+    if (fw < CIWI_TR01_MIN_FW) {
+        CIWI_LOG("[TR01] firmware %u.%u.%u is older than %u.%u.%u (ODR_TR01_SA_2026042000): "
+                 "update TROPIC01 before provisioning\r\n",
+                 (unsigned)(fw >> 24), (unsigned)(fw >> 16) & 0xff, (unsigned)(fw >> 8) & 0xff,
+                 (unsigned)(CIWI_TR01_MIN_FW >> 24), (unsigned)(CIWI_TR01_MIN_FW >> 16) & 0xff,
+                 (unsigned)(CIWI_TR01_MIN_FW >> 8) & 0xff);
+        return LT_FAIL;
+    }
+
     CIWI_LOG("[TR01] step 1: session with factory key SH0\r\n");
     r = session_open(t, SH0_PRIV, SH0_PUB, TR01_PAIRING_KEY_SLOT_INDEX_0);
     if (r != LT_OK) {
@@ -678,6 +709,16 @@ lt_ret_t ciwi_tr01_print_info(ciwi_tr01_t *t) { GUARDED(print_info_impl(t)); }
 lt_ret_t ciwi_tr01_chip_serial_hash(ciwi_tr01_t *t, uint8_t out[32])
 {
     GUARDED(chip_serial_hash_impl(t, out));
+}
+lt_ret_t ciwi_tr01_fw_version(ciwi_tr01_t *t, uint32_t *version)
+{
+    *version = 0;
+    GUARDED(fw_version_impl(t, version));
+}
+lt_ret_t ciwi_tr01_fw_ok(ciwi_tr01_t *t, bool *ok)
+{
+    *ok = false;
+    GUARDED(fw_ok_impl(t, ok));
 }
 lt_ret_t ciwi_tr01_start(ciwi_tr01_t *t) { GUARDED(start_impl(t)); }
 lt_ret_t ciwi_tr01_unlock(ciwi_tr01_t *t, const char *pin, const uint8_t *bind, uint8_t bind_len,

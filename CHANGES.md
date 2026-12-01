@@ -1,3 +1,18 @@
+# Changes from v0.5.1 to v0.5.2
+
+## TROPIC01 firmware 2.1.0 or later required (advisory ODR_TR01_SA_2026042000)
+
+Tropic Square published on 2026-11-26 an advisory about an electromagnetic side-channel template
+attack on the ECC private keys in TROPIC01, reported by NinjaLab and mitigated by the application
+firmware released on 2026-08-07 (2.1.0). Details: [`SECURITY.md`](SECURITY.md).
+
+| Change | Files |
+| --- | --- |
+| `ciwi_tr01_fw_version()`, `ciwi_tr01_fw_ok()` and `CIWI_TR01_MIN_FW` (2.1.0). `ciwi_tr01_provision()` refuses older firmware before writing anything to the chip | `tropic/tr01_ciwi.{c,h}` |
+| Phase 8 setup shows "TROPIC01 x.y.z: actualiza su firmware a 2.1.0 o superior antes de configurar." and does not ask for a PIN; phase 7 prints the versions and halts | `ciwi_ui/`, `phases/phase7`, `phases/phase8` |
+| Host tests: 78 checks (model firmware 2.2.0 accepted) plus `make test-old-fw`, 8 checks on a model reporting 2.0.0: provisioning refused, no key saved, pairing slots untouched | `tests/host` |
+| Advisory summary, what the CiWi design already limits, and what is not covered | `SECURITY.md` |
+
 # Changes from v0.5 to v0.5.1
 
 ## TROPIC01 internal sensors on, and a reaction to tampering

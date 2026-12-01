@@ -68,6 +68,8 @@ static const char *const T[S__COUNT][2] = {
                        "The chip detected tampering. CiWi locked: nothing will be signed. "
                        "Contact WALCORG."},
     [S_TAMPER_HELP] = {"Apaga la CiWi", "Power off the CiWi"},
+    [S_FW_OLD] = {"TROPIC01 %u.%u.%u: actualiza su firmware a 2.1.0 o superior antes de configurar.",
+                  "TROPIC01 %u.%u.%u: update its firmware to 2.1.0 or later before setup."},
 };
 
 void ui_set_lang(ui_lang_t lang) { g_lang = lang == UI_LANG_EN ? UI_LANG_EN : UI_LANG_ES; }

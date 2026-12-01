@@ -83,8 +83,42 @@ lt_ret_t __wrap_lt_reboot(lt_handle_t *h, const lt_startup_id_t startup_id)
     return __real_lt_reboot(h, startup_id);
 }
 
+/* ------------------------------------------------------------- old chip firmware
+ *
+ * Run against a model that reports application firmware 2.0.0 (make test-old-fw): the CiWi must
+ * refuse to provision (security advisory ODR_TR01_SA_2026042000) and write nothing.
+ */
+static int old_firmware(void)
+{
+    ciwi_tr01_t t;
+    uint32_t fw = 0;
+    bool ok = true;
+    uint8_t buf[200];
+    uint16_t len;
+    static const uint8_t bind[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+
+    printf("== Old TROPIC01 firmware (2.0.0): no provisioning ==\n");
+    tr01_keystore_erase(TR01_KS_BOOT);
+    tr01_keystore_erase(TR01_KS_SH1);
+    EXPECT("open", ciwi_tr01_open(&t) == LT_OK);
+    EXPECT("firmware reads 2.0.0",
+           ciwi_tr01_fw_version(&t, &fw) == LT_OK && fw == CIWI_TR01_FW(2, 0, 0));
+    EXPECT("2.0.0 is below the minimum 2.1.0", ciwi_tr01_fw_ok(&t, &ok) == LT_OK && !ok);
+    EXPECT("start reports NEW", ciwi_tr01_start(&t) != LT_OK && t.state == CIWI_TR01_STATE_NEW);
+    EXPECT("provision refused", ciwi_tr01_provision(&t, "2468", bind, sizeof(bind)) != LT_OK);
+    EXPECT("still NEW, no anchor key", t.state == CIWI_TR01_STATE_NEW && !ciwi_tr01_anchor_pub(&t));
+    EXPECT("no key saved on the STM32", !tr01_keystore_load(TR01_KS_BOOT, buf, sizeof(buf), &len) &&
+                                            !tr01_keystore_load(TR01_KS_SH1, buf, sizeof(buf), &len));
+    EXPECT("pairing slots 1 and 2 untouched (start still finds no keys)",
+           ciwi_tr01_start(&t) != LT_OK && t.state == CIWI_TR01_STATE_NEW);
+    ciwi_tr01_close(&t);
+    printf("\n%d passed, %d failed.\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "--old-fw") == 0) return old_firmware();
     const char *out = argc > 1 ? argv[1] : "vectors.json";
     ciwi_tr01_t t;
     lt_ret_t r;
@@ -94,6 +128,13 @@ int main(int argc, char **argv)
     EXPECT("open: lt_init + application mode", r == LT_OK);
     if (r != LT_OK) return 1;
     EXPECT("chip info", ciwi_tr01_print_info(&t) == LT_OK);
+    {
+        uint32_t fw = 0;
+        bool ok = false;
+        EXPECT("model firmware 2.2.0 is at least 2.1.0 (advisory ODR_TR01_SA_2026042000)",
+               ciwi_tr01_fw_version(&t, &fw) == LT_OK && fw == CIWI_TR01_FW(2, 2, 0) &&
+                   ciwi_tr01_fw_ok(&t, &ok) == LT_OK && ok);
+    }
 
     static const uint8_t bind[12] = {0x31, 0x00, 0x2b, 0x00, 0x12, 0x51, 0x33, 0x35,
                                      0x37, 0x38, 0x39, 0x30}; /* stands in for the STM32 UID */

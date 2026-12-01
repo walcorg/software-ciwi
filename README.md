@@ -197,12 +197,18 @@ pip install https://github.com/tropicsquare/ts-tvl/releases/download/2.7/tvl-2.7
 cd tests/host && npm install && make test     # make test-no-policy: without the access policy
 ```
 
-Current result on the model: `make test` 77/77 and 16/16 in `verify.js`. It covers provisioning,
+Current result on the model: `make test` 78/78, 16/16 in `verify.js` and 8/8 with old chip
+firmware. It covers provisioning,
 LOCKED until the PIN, signatures and counter, the access policy enforced by the chip (neither the
 factory key nor the boot key can sign, move the counter, erase the anchor key or rewrite the policy),
 the TROPIC01 internal sensors and start-up self-tests enabled in the chip configuration, PIN change keeping
 the same anchor key, a damaged or foreign key record, the lock-out after 10 wrong PINs, and the
-reaction to TROPIC01 ALARM mode (injected on the SPI bus, since the model cannot enter it).
+reaction to TROPIC01 ALARM mode (injected on the SPI bus, since the model cannot enter it). A second
+model run reports TROPIC01 firmware 2.0.0: provisioning must be refused and nothing written.
+
+**TROPIC01 firmware 2.1.0 or later is required to provision a CiWi** (security advisory
+ODR_TR01_SA_2026042000, see [`SECURITY.md`](SECURITY.md)). Phase 7 prints the firmware versions at
+start-up; update the chip before provisioning.
 
 ## Phase 8: the CiWi interface
 

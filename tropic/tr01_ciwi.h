@@ -62,6 +62,18 @@
 #define CIWI_TR01_INVALIDATE_SH0 0
 #endif
 
+/**
+ * Lowest TROPIC01 application (RISC-V) firmware the CiWi provisions: 2.1.0. It mitigates
+ * ODR_TR01_SA_2026042000, an electromagnetic side-channel template attack on the ECC private
+ * keys (reported by NinjaLab, published 2026-11-26). Encoded as (major << 24) | (minor << 16) |
+ * (patch << 8). See SECURITY.md.
+ */
+#ifndef CIWI_TR01_MIN_FW
+#define CIWI_TR01_MIN_FW 0x02010000u
+#endif
+#define CIWI_TR01_FW(major, minor, patch) \
+    (((uint32_t)(major) << 24) | ((uint32_t)(minor) << 16) | ((uint32_t)(patch) << 8))
+
 #define CIWI_TR01_SIGN_SLOT      TR01_PAIRING_KEY_SLOT_INDEX_1
 #define CIWI_TR01_BOOT_SLOT      TR01_PAIRING_KEY_SLOT_INDEX_2
 #define CIWI_TR01_ANCHOR_SLOT    TR01_ECC_SLOT_0
@@ -133,6 +145,18 @@ void ciwi_tr01_close(ciwi_tr01_t *t);
 
 /** Print chip ID, silicon revision and firmware versions (no session needed). */
 lt_ret_t ciwi_tr01_print_info(ciwi_tr01_t *t);
+
+/**
+ * Application (RISC-V) firmware version of the chip, as (major << 24) | (minor << 16) |
+ * (patch << 8); build bits cleared. No session needed.
+ */
+lt_ret_t ciwi_tr01_fw_version(ciwi_tr01_t *t, uint32_t *version);
+
+/**
+ * True if the chip firmware is at least CIWI_TR01_MIN_FW (2.1.0). ciwi_tr01_provision() refuses
+ * older firmware: update the chip first, so the anchor key never runs on the vulnerable firmware.
+ */
+lt_ret_t ciwi_tr01_fw_ok(ciwi_tr01_t *t, bool *ok);
 
 /** keccak256 of the chip serial number (RegistryApproval.chipSerialHash). */
 lt_ret_t ciwi_tr01_chip_serial_hash(ciwi_tr01_t *t, uint8_t out[32]);

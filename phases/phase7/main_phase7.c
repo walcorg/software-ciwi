@@ -218,6 +218,18 @@ int main(void)
         halt(1);
     }
     if (g_t.state == CIWI_TR01_STATE_NEW) {
+        bool fw_ok = false;
+        uint32_t fw = 0;
+        ciwi_tr01_fw_version(&g_t, &fw);
+        ciwi_tr01_fw_ok(&g_t, &fw_ok);
+        stop_if_alarm();
+        if (!fw_ok) {
+            CIWI_LOG("  TROPIC01 firmware %u.%u.%u is older than 2.1.0 (security advisory\r\n"
+                     "  ODR_TR01_SA_2026042000, EM side channel on ECC keys). Update the chip\r\n"
+                     "  firmware first: this CiWi will not be provisioned on it.\r\n",
+                     (unsigned)(fw >> 24), (unsigned)(fw >> 16) & 0xff, (unsigned)(fw >> 8) & 0xff);
+            halt(1);
+        }
         CIWI_LOG("  Not provisioned. Hold KEY for 3 s to provision this TROPIC01 (60 s)...\r\n");
         CIWI_LOG("  Bench test: the first PIN will be the TEST PIN " PHASE7_TEST_PIN ".\r\n");
         if (!wait_hold(PROVISION_HOLD_MS, 60000u)) {

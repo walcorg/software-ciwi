@@ -39,6 +39,42 @@ interface shows "El chip detectó una manipulación" and stops. It does not retr
 the chip out of ALARM mode at power-up, and does not ask the owner to approve any signature. The
 model cannot enter ALARM mode, so `tests/host` (section 9) injects the ALARM bit on the SPI bus.
 
+## Security advisory ODR_TR01_SA_2026042000: EM side channel on ECC keys
+
+Published by Tropic Square on 2026-11-26 ([advisory list](https://github.com/tropicsquare/tropic01/blob/main/doc/pages/security-advisories.md),
+version 1.2 of 2026-11-25). Reported by NinjaLab on 2026-04-20 during an evaluation paid by Tropic
+Square.
+
+| | |
+| --- | --- |
+| Weakness | Electromagnetic leakage of the scalar point multiplication in the SPECT ECC engine |
+| Attack | Template attack: profile the engine while the bootloader verifies firmware signatures (public inputs), then apply the template while the chip uses the user's ECC private key |
+| Asset | ECC private keys in the chip, including the CiWi anchor key (P-256, ECC slot 0) |
+| Severity | Medium, CVSS 3.1 score 4.2 |
+| Cost | Chip decapsulation for every attacked unit, equipment above 10 000 EUR, 3 to 5 months for an expert. Full key recovery was not demonstrated (95 % bit prediction under ideal white-box conditions) |
+| Affected | All TROPIC01 part numbers |
+| Fix | Application firmware update released 2026-08-07 (2.1.0, per the Tropic Square Q4 2026 newsletter); more randomness in the bootloader of a future silicon revision |
+
+**What the CiWi does**
+
+- **Provisioning requires application firmware 2.1.0 or later.** `ciwi_tr01_provision()` reads
+  the version (no session needed) and refuses older firmware before anything is written to the
+  chip; phase 7 and phase 8 tell the owner to update first. The anchor key is therefore never
+  generated or used on the vulnerable firmware. Minimum: `CIWI_TR01_MIN_FW` in
+  [`tropic/tr01_ciwi.h`](tropic/tr01_ciwi.h). Checked on the model with firmware 2.0.0
+  (`make test-old-fw`, run by `make test`).
+- **The attack needs the chip to use the private key on demand.** The advisory notes that this is
+  much harder when opening the secure session needs a key the attacker's MCU does not hold. That
+  is the CiWi design since v0.5: a stolen CiWi only holds SH2, which can try 10 PINs and nothing
+  else; the access policy keeps the anchor key out of its reach, and SH1 is encrypted with the PIN.
+- **No shared key.** The anchor key is generated inside the chip and import is disabled, so a
+  recovered key would not open any other device.
+
+**Not covered:** chips provisioned before this check, with older firmware, keep an anchor key that
+was used on it. Update their firmware and treat the key as exposed to this attack: re-provision on
+a new slot and register the new ciwiId. The check reads the application (RISC-V) firmware
+version only; confirm with Tropic Square which SPECT firmware the fix requires.
+
 ## Why two pairing keys: side channels on repeated scalar multiplications
 
 Every secure session starts with an X25519 handshake that uses the same host pairing key. On the
@@ -63,7 +99,9 @@ enforced by TROPIC01 itself.
 
 - **Blinding inside TROPIC01.** The chip's own static X25519 key is used in every handshake and an
   attacker with the chip can request handshakes freely. Ask Tropic Square for the blinding size used
-  for X25519, Ed25519 and P-256 (R > 128 bits per the paper), and for secp256k1 when it arrives.
+  for X25519, Ed25519 and P-256 (R > 128 bits per the paper), and for secp256k1 when it arrives. The
+  advisory ODR_TR01_SA_2026042000 (above) shows the ECC engine is a real target; ask also whether
+  firmware 2.1.0 blinds the scalar, and which SPECT firmware version goes with it.
 - **Bitcoin keys.** The wallet seed (phases 5-6) still lives on the STM32, with the v0.2 PIN, and
   every address shown recomputes a public key from the same secp256k1 private key. Next steps: wrap
   the seed with the PIN key, cache public keys, and move to TROPIC01 once it supports secp256k1.

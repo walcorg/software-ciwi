@@ -31,7 +31,7 @@
 #include "ui_app.h"
 #include "ui_platform_stm32.h"
 
-#define FW_VERSION "0.5.1"
+#define FW_VERSION "0.5.2"
 
 extern void stm32_init(void);
 
@@ -113,6 +113,20 @@ static bool ask_new_pin(char out[9])
 static bool setup(void)
 {
     char pin[9];
+    /* Security advisory ODR_TR01_SA_2026042000: never provision on firmware older than 2.1.0. */
+    bool fw_ok = false;
+    uint32_t fw = 0;
+    ciwi_tr01_fw_version(&g_t, &fw);
+    ciwi_tr01_fw_ok(&g_t, &fw_ok);
+    check_tamper();
+    if (!fw_ok) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), ui_str(S_FW_OLD), (unsigned)(fw >> 24),
+                 (unsigned)(fw >> 16) & 0xff, (unsigned)(fw >> 8) & 0xff);
+        CIWI_LOG("[CiWi] %s\r\n", msg);
+        ui_run_message(ui_str(S_SETUP), msg, UI_MSG_BAD);
+        return false;
+    }
     ui_run_message(ui_str(S_SETUP), ui_str(S_PIN_NEW), UI_MSG_INFO);
     while (!ask_new_pin(pin)) {}
     ui_show_message(ui_str(S_SETUP), "TROPIC01...", UI_MSG_INFO);
